@@ -10,15 +10,9 @@
 
 import { describe, expect, it } from "vite-plus/test";
 import { SEED_MINISTERS } from "@/lib/seed-data";
+import { normalizza, trovaParlamentare, type Membro } from "@/lib/parlamento-dati";
 
-interface MembroMinistri {
-  readonly camera: "camera" | "senato";
-  readonly slug: string;
-  readonly nome: string;
-  readonly gruppo?: string;
-  readonly foto?: string;
-  readonly urlScheda?: string;
-}
+type MembroMinistri = Membro;
 
 /* Fixture inline: ricalca la forma reale (Camera MAIUSCOLO, Senato titolo). */
 const MEMBRI_FIXTURE: MembroMinistri[] = [
@@ -63,55 +57,6 @@ const MEMBRI_FIXTURE: MembroMinistri[] = [
     foto: "http://www.senato.it/leg/19/Immagini/Senatori/00000099.jpg",
   },
 ];
-
-function normalizzaMinistri(value: unknown): string {
-  try {
-    if (typeof value !== "string") return "";
-    return value.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").trim().replace(/\s+/g, " ");
-  } catch {
-    return "";
-  }
-}
-
-function trovaParlamentareMinistri(
-  nomeMinistro: unknown,
-  membri: readonly MembroMinistri[],
-): MembroMinistri | null {
-  try {
-    if (typeof nomeMinistro !== "string") return null;
-    if (!Array.isArray(membri)) return null;
-    const chiave = normalizzaMinistri(nomeMinistro);
-    if (!chiave) return null;
-    const trovati = membri.filter((m) => normalizzaMinistri(m?.nome) === chiave);
-    return trovati.length === 1 ? (trovati[0] as MembroMinistri) : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Href interno del dettaglio: /parlamento/deputati|senatori/[slug]. */
-function hrefInterno(m: MembroMinistri): string {
-  const camera = m.camera === "senato" ? "senatori" : "deputati";
-  return `/parlamento/${camera}/${encodeURIComponent(m.slug)}`;
-}
-
-/** Decisione di render del box "Scheda parlamentare" in ministri/[slug]. */
-function decidiBoxScheda(
-  ministroNome: string,
-  membri: readonly MembroMinistri[],
-): { hrefInterno: string; hrefEsterno: string | null } | null {
-  try {
-    const trovato = trovaParlamentareMinistri(ministroNome, membri);
-    if (!trovato) return null;
-    const esterno =
-      typeof trovato.urlScheda === "string" && trovato.urlScheda.startsWith("http")
-        ? trovato.urlScheda
-        : null;
-    return { hrefInterno: hrefInterno(trovato), hrefEsterno: esterno };
-  } catch {
-    return null;
-  }
-}
 
 const RADICE = typeof process !== "undefined" ? process.cwd() : ".";
 const FILE_CAMERA = `${RADICE}/data/reali/camera-deputati.json`;
@@ -170,16 +115,14 @@ describe("ministri reali: seed hand-written", () => {
   });
 });
 
-describe("ministri reali: conteggio match con link", () => {
-  it("fixture: conteggio deterministico dei ministri con link reale", () => {
+describe("ministri reali: match con lib/parlamento-dati", () => {
+  it("fixture: un solo match unico", () => {
     const finti = [
       { nome: "Giorgia Meloni" },
       { nome: "Mario Rossi" },
       { nome: "Persona Inesistente Qqq" },
     ];
-    const conLink = finti.filter((m) => trovaParlamentareMinistri(m.nome, MEMBRI_FIXTURE));
-    /* Meloni → 1 match unico; Rossi → omonimo doppia camera → null;
-       inesistente → null. Quindi esattamente 1. */
+    const conLink = finti.filter((m) => trovaParlamentare(m.nome, MEMBRI_FIXTURE));
     expect(conLink).toHaveLength(1);
     expect(conLink[0]?.nome).toBe("Giorgia Meloni");
   });
@@ -189,9 +132,8 @@ describe("ministri reali: conteggio match con link", () => {
     const membri = reali ?? MEMBRI_FIXTURE;
     let conteggio = 0;
     for (const ministro of SEED_MINISTERS) {
-      const trovato = trovaParlamentareMinistri(ministro.nome, membri);
+      const trovato = trovaParlamentare(ministro.nome, membri);
       if (trovato) conteggio += 1;
-      /* Onestà: se c'è match, ha slug+nome reali; mai campi inventati. */
       if (trovato) {
         expect(typeof trovato.slug).toBe("string");
         expect(trovato.nome.trim().length).toBeGreaterThan(0);
@@ -206,58 +148,34 @@ describe("ministri reali: conteggio match con link", () => {
     }
   });
 
-  it("ogni ministro matcha al massimo una volta o zero (mai ≥2 link)", async () => {
+  it("ogni ministro matcha al massimo una volta o zero (mai >=2 link)", async () => {
     const reali = await leggiMembriReali();
     const membri = reali ?? MEMBRI_FIXTURE;
     for (const ministro of SEED_MINISTERS) {
-      const chiave = normalizzaMinistri(ministro.nome);
-      const quanti = membri.filter((m) => normalizzaMinistri(m.nome) === chiave).length;
-      const esito = trovaParlamentareMinistri(ministro.nome, membri);
+      const chiave = normalizza(ministro.nome);
+      const quanti = membri.filter((m) => normalizza(m.nome) === chiave).length;
+      const esito = trovaParlamentare(ministro.nome, membri);
       if (quanti === 1) expect(esito).not.toBeNull();
       else expect(esito).toBeNull();
     }
   });
-});
 
-describe("ministri reali: render pagina ministro con/senza link", () => {
-  it("con match unico: box con link interno + esterno reale", () => {
-    const box = decidiBoxScheda("Giorgia Meloni", MEMBRI_FIXTURE);
-    expect(box).not.toBeNull();
-    expect(box?.hrefInterno).toBe("/parlamento/deputati/d999001_19");
-    expect(box?.hrefEsterno).toBe("http://www.camera.it/uri-res/N2Ls?esempio-meloni");
-  });
-
-  it("con match senatore senza urlScheda: esterno null, interno senatori", () => {
-    const box = decidiBoxScheda("Maria Elisabetta Alberti Casellati", MEMBRI_FIXTURE);
-    expect(box).not.toBeNull();
-    expect(box?.hrefInterno).toBe("/parlamento/senatori/32");
-    /* Senato: foto sì, ma urlScheda assente → nessun link esterno inventato. */
-    expect(box?.hrefEsterno).toBeNull();
-  });
-
-  it("senza match (omonimo/parziale/vuoto): nessun box", () => {
-    expect(decidiBoxScheda("Mario Rossi", MEMBRI_FIXTURE)).toBeNull();
-    expect(decidiBoxScheda("AIELLO", MEMBRI_FIXTURE)).toBeNull();
-    expect(decidiBoxScheda("", MEMBRI_FIXTURE)).toBeNull();
-    expect(decidiBoxScheda("Persona Inesistente", MEMBRI_FIXTURE)).toBeNull();
+  it("match esatto, parziale e omonimi", () => {
+    expect(trovaParlamentare("Giorgia Meloni", MEMBRI_FIXTURE)?.slug).toBe("d999001_19");
+    expect(trovaParlamentare("Maria Elisabetta Alberti Casellati", MEMBRI_FIXTURE)?.slug).toBe(
+      "32",
+    );
+    expect(trovaParlamentare("AIELLO", MEMBRI_FIXTURE)).toBeNull();
+    expect(trovaParlamentare("Mario Rossi", MEMBRI_FIXTURE)).toBeNull();
+    expect(trovaParlamentare("", MEMBRI_FIXTURE)).toBeNull();
+    expect(trovaParlamentare(null, MEMBRI_FIXTURE)).toBeNull();
   });
 
   it("never-throw su input malformati", () => {
-    expect(() => decidiBoxScheda(null as never, MEMBRI_FIXTURE)).not.toThrow();
-    expect(() => decidiBoxScheda("Giorgia Meloni", null as never)).not.toThrow();
-    expect(decidiBoxScheda(null as never, MEMBRI_FIXTURE)).toBeNull();
-    expect(decidiBoxScheda("Giorgia Meloni", null as never)).toBeNull();
-  });
-
-  it("link esterno solo se urlScheda reale http(s), con rel noopener", () => {
-    const boxHttp = decidiBoxScheda("Davide Aiello", MEMBRI_FIXTURE);
-    expect(boxHttp?.hrefEsterno?.startsWith("http")).toBe(true);
-    /* Il requisito rel=noopener è della UI (W4): qui si verifica che il box
-       esponga solo URL reali, mai costruiti; il componente deve usare
-       target=_blank rel=noopener per l'esterno. */
-    const fasullo: MembroMinistri[] = [
-      { camera: "camera", slug: "d1_19", nome: "TEST UNICO", urlScheda: "non-un-url" },
-    ];
-    expect(decidiBoxScheda("Test Unico", fasullo)?.hrefEsterno).toBeNull();
+    expect(() => trovaParlamentare(null, MEMBRI_FIXTURE)).not.toThrow();
+    expect(() => trovaParlamentare(undefined, MEMBRI_FIXTURE)).not.toThrow();
+    expect(() => trovaParlamentare(42, MEMBRI_FIXTURE)).not.toThrow();
+    expect(() => trovaParlamentare("Giorgia Meloni", null as never)).not.toThrow();
+    expect(trovaParlamentare("Giorgia Meloni", null as never)).toBeNull();
   });
 });
