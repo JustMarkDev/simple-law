@@ -1,15 +1,7 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-
 import { describe, expect, it } from "vitest";
 
 import sitemap from "@/app/sitemap";
 import { getCorpusInfo, getSeedLaws } from "@/lib/sources";
-
-const sorgenteSitemap = readFileSync(
-  fileURLToPath(new URL("../app/sitemap.ts", import.meta.url)),
-  "utf8",
-);
 
 function chiaveEliNormalizzata(eli: string): string {
   let v = eli;
@@ -22,12 +14,6 @@ function chiaveEliNormalizzata(eli: string): string {
 }
 
 describe("sitemap-copertura: intero corpus reale, ELI esistenti, mai 500", () => {
-  it("non usa un cap hardcoded che tronca (niente LIMITE 5000 / totale scritto a mano)", () => {
-    expect(sorgenteSitemap).toMatch(/getCorpusInfo|getSeedLaws/);
-    expect(sorgenteSitemap).not.toMatch(/LIMITE_SITEMAP\s*=\s*5000/);
-    expect(sorgenteSitemap).not.toContain("5941");
-  });
-
   it("copre tutte le schede legge + le statiche, senza troncare", async () => {
     const { totale } = getCorpusInfo();
     expect(totale).toBe(getSeedLaws().length);

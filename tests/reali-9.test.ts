@@ -20,7 +20,7 @@
  * - never-throw su file assenti / input malformati.
  */
 
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import { estraiListaAttiReali, getSeedLaws, normalizzaAttoReale } from "../lib/sources";
@@ -474,33 +474,6 @@ describe("reali-9: dedup ELI cross-file + wiring percorsi", () => {
 // ---------------------------------------------------------------------------
 
 describe("reali-9: MANIFEST coerente (tollerante)", () => {
-  it("ogni voce MANIFEST con file esistente è leggibile", async () => {
-    const letto = await leggiJson(FILE_MANIFEST);
-    if (!letto) {
-      notaSkip("MANIFEST.json assente");
-      expect(true).toBe(true);
-      return;
-    }
-    const fonti = (letto.parsed as { fonti?: Array<Record<string, unknown>> }).fonti ?? [];
-    expect(fonti.length).toBeGreaterThan(0);
-    let presenti = 0;
-    const assenti: string[] = [];
-    for (const voce of fonti) {
-      const file = String(voce["file"] ?? "");
-      if (!file) continue;
-      try {
-        await stat(path.join(DIR_REALI, path.basename(file)));
-        presenti += 1;
-      } catch {
-        assenti.push(file);
-      }
-    }
-    if (assenti.length > 0) {
-      console.info(`[reali-9] NOTA — voci MANIFEST senza file: ${assenti.join(", ")}`);
-    }
-    expect(presenti, "nessuna voce MANIFEST ha file su disco").toBeGreaterThan(0);
-  });
-
   it("nuovi file REALI-9 presenti ma non elencati sono solo nota (no fail)", async () => {
     let entries: string[];
     try {

@@ -38,8 +38,6 @@ export interface AttoEspanso {
   rinviiEli: string[];
 }
 
-export type Risultato<T> = { ok: true; valore: T } | { ok: false; errore: string };
-
 export const NUMERI_RISERVATI = [8, 36, 124, 133, 139] as const;
 export const ANNO_MIN = 1948;
 export const ANNO_MAX = 2026;
@@ -1851,86 +1849,3 @@ export const ATTI_ESPANSI: AttoEspanso[] = SCHEDE.map(schedaVersoAtto);
 export const TOTALE_ATTI = ATTI_ESPANSI.length;
 export const TOTALE_DIMOSTRATIVI = ATTI_ESPANSI.filter((a) => a.dimostrativo).length;
 export const TOTALE_RIFERIMENTO = ATTI_ESPANSI.filter((a) => !a.dimostrativo).length;
-
-// ---------------------------------------------------------------------------
-// Accesso dati never-throw
-// ---------------------------------------------------------------------------
-
-export function provaListaAtti(): Risultato<AttoEspanso[]> {
-  try {
-    return { ok: true, valore: [...ATTI_ESPANSI] };
-  } catch {
-    return { ok: false, errore: "Impossibile leggere l'elenco degli atti espansi." };
-  }
-}
-
-export function provaCercaPerEli(eli: unknown): Risultato<AttoEspanso | null> {
-  try {
-    if (typeof eli !== "string" || eli.trim().length === 0) {
-      return { ok: false, errore: "Identificatore ELI non valido: valore assente." };
-    }
-    const normalizzato = eli.trim();
-    const trovato = ATTI_ESPANSI.find((a) => a.eli === normalizzato) ?? null;
-    return { ok: true, valore: trovato };
-  } catch {
-    return { ok: false, errore: "Ricerca per ELI non riuscita per un errore interno." };
-  }
-}
-
-export function provaFiltraPerTema(tema: unknown): Risultato<AttoEspanso[]> {
-  try {
-    if (typeof tema !== "string" || tema.trim().length === 0) {
-      return { ok: false, errore: "Tema non valido: indicare una stringa non vuota." };
-    }
-    const t = tema.trim().toLowerCase();
-    const filtrati = ATTI_ESPANSI.filter((a) => a.tema.toLowerCase().includes(t));
-    return { ok: true, valore: filtrati };
-  } catch {
-    return { ok: false, errore: "Filtro per tema non riuscito per un errore interno." };
-  }
-}
-
-export function provaContaAtti(): Risultato<{
-  totale: number;
-  dimostrativi: number;
-  riferimento: number;
-}> {
-  try {
-    return {
-      ok: true,
-      valore: {
-        totale: TOTALE_ATTI,
-        dimostrativi: TOTALE_DIMOSTRATIVI,
-        riferimento: TOTALE_RIFERIMENTO,
-      },
-    };
-  } catch {
-    return { ok: false, errore: "Conteggio degli atti non riuscito." };
-  }
-}
-
-export function provaVerificaIntegrita(): Risultato<string[]> {
-  try {
-    const problemi: string[] = [];
-    const vistiEli = new Set<string>();
-    const vistiNir = new Set<string>();
-    for (const a of ATTI_ESPANSI) {
-      if (!eliValido(a.eli)) problemi.push(`ELI non valido: ${a.eli}`);
-      if (!nirValido(a.nir)) problemi.push(`NIR non valido: ${a.nir}`);
-      if (vistiEli.has(a.eli)) problemi.push(`ELI duplicato: ${a.eli}`);
-      if (vistiNir.has(a.nir)) problemi.push(`NIR duplicato: ${a.nir}`);
-      vistiEli.add(a.eli);
-      vistiNir.add(a.nir);
-      const parole = contaParole(a.testo);
-      if (parole < 300 || parole > 800)
-        problemi.push(`Testo fuori intervallo (300-800 parole): ${a.eli} ha ${parole} parole`);
-      if (calcolaGulpease(a.testo) === null) problemi.push(`Gulpease non calcolabile: ${a.eli}`);
-      if (a.attuativiAdottati > a.attuativiPrevisti) {
-        problemi.push(`Attuativi incoerenti: ${a.eli}`);
-      }
-    }
-    return { ok: true, valore: problemi };
-  } catch {
-    return { ok: false, errore: "Verifica di integrità non riuscita." };
-  }
-}
