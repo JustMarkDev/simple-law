@@ -25,6 +25,16 @@ import {
   sparqlCamera,
   type FetchLike,
 } from "@/lib/parlamento";
+import {
+  cercaMembri,
+  contaPerGruppo,
+  filtraPerGruppo,
+  normalizza,
+  pagina,
+  trovaParlamentare,
+  type Membro,
+} from "@/lib/parlamento-dati";
+import { GET as parlamentoGET } from "@/app/api/parlamento/route";
 
 /* Risposta reale: SELECT DISTINCT ?d ?nome ?cognome ?scheda (prime 2 righe). */
 const LISTA_REALE = {
@@ -266,30 +276,7 @@ describe("fallback a rete fallita", () => {
   });
 });
 
-/* ===========================================================================
- * Hub Parlamento — contratto data-layer + API futura (scrittore test).
- *
- * Tutto offline e deterministico: fixture INLINE, zero rete. L'integrazione
- * su disco (`data/reali/`) gira solo se i file esistono davvero (controllo
- * esplicito di esistenza + require in try/catch). Se `lib/parlamento-dati.ts`
- * (W1) esiste, viene verificato per equivalenza; se assente, i test sulle
- * implementazioni di riferimento passano comunque.
- * ========================================================================= */
-
-type CameraHub = "camera" | "senato";
-
-interface MembroHub {
-  readonly camera: CameraHub;
-  readonly slug: string;
-  readonly nome: string;
-  readonly gruppo?: string;
-  readonly collegio?: string;
-  readonly foto?: string;
-  readonly urlScheda?: string;
-}
-
-/* Fixture inline: nomi maiuscoli Camera come nei dati reali, titolo Senato. */
-const MEMBRI_FIXTURE: MembroHub[] = [
+const MEMBRI_FIXTURE: Membro[] = [
   {
     camera: "camera",
     slug: "d307394_19",
@@ -337,318 +324,176 @@ const MEMBRI_FIXTURE: MembroHub[] = [
   },
 ];
 
-/* ---- Implementazioni di riferimento (mirror del contratto W1) ---- */
-
-function normalizzaRif(value: unknown): string {
-  try {
-    if (typeof value !== "string") return "";
-    return value.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").trim().replace(/\s+/g, " ");
-  } catch {
-    return "";
-  }
-}
-
-function filtraPerGruppoRif(membri: readonly MembroHub[], gruppo: string): MembroHub[] {
-  try {
-    if (!Array.isArray(membri) || typeof gruppo !== "string" || !gruppo) return [];
-    return membri.filter((m) => m?.gruppo === gruppo);
-  } catch {
-    return [];
-  }
-}
-
-function cercaMembriRif(membri: readonly MembroHub[], q: unknown): MembroHub[] {
-  try {
-    if (!Array.isArray(membri)) return [];
-    const grezza = typeof q === "string" ? q.slice(0, 100) : "";
-    const normalizzata = normalizzaRif(grezza);
-    if (normalizzata.length < 2) return [...membri];
-    return membri.filter((m) => normalizzaRif(m?.nome).includes(normalizzata));
-  } catch {
-    return [];
-  }
-}
-
-function paginaRif<T>(elementi: readonly T[], page: unknown, per: unknown): T[] {
-  try {
-    const elenco = Array.isArray(elementi) ? elementi : [];
-    const p = typeof page === "number" && Number.isFinite(page) ? Math.floor(page) : 1;
-    const pagina = p >= 1 ? p : 1;
-    const n = typeof per === "number" && Number.isFinite(per) ? Math.floor(per) : 24;
-    const perPagina = n === 12 || n === 24 ? n : 24;
-    const inizio = (pagina - 1) * perPagina;
-    return elenco.slice(inizio, inizio + perPagina);
-  } catch {
-    return [];
-  }
-}
-
-function contaPerGruppoRif(membri: readonly MembroHub[]): { nome: string; componenti: number }[] {
-  try {
-    if (!Array.isArray(membri)) return [];
-    const conteggi = new Map<string, number>();
-    for (const m of membri) {
-      const gruppo = typeof m?.gruppo === "string" ? m.gruppo.trim() : "";
-      if (!gruppo) continue;
-      conteggi.set(gruppo, (conteggi.get(gruppo) ?? 0) + 1);
-    }
-    return [...conteggi.entries()]
-      .map(([nome, componenti]) => ({ nome, componenti }))
-      .sort((a, b) => b.componenti - a.componenti || a.nome.localeCompare(b.nome, "it"));
-  } catch {
-    return [];
-  }
-}
-
-/**
- * Match ministro→parlamentare: esatto su normalizzato, 1 solo → link,
- * 0 o ≥2 (doppia camera/omonimi) → null. Mai lancia.
- */
-function trovaParlamentareRif(
-  nomeMinistro: unknown,
-  membri: readonly MembroHub[],
-): MembroHub | null {
-  try {
-    if (typeof nomeMinistro !== "string") return null;
-    if (!Array.isArray(membri)) return null;
-    const chiave = normalizzaRif(nomeMinistro);
-    if (!chiave) return null;
-    const trovati = membri.filter((m) => normalizzaRif(m?.nome) === chiave);
-    return trovati.length === 1 ? (trovati[0] as MembroHub) : null;
-  } catch {
-    return null;
-  }
-}
-
-/* Simula la futura `GET /api/parlamento` congelata: mai 500, clamp per≤100. */
-function simulaApiParlamento(
-  params: Record<string, string | undefined>,
-  membri: readonly MembroHub[],
-): { status: number; totale: number; page: number; per: number; items: MembroHub[] } {
-  try {
-    const base = Array.isArray(membri) ? [...membri] : [];
-    const camera = params.camera;
-    let filtrati = base;
-    if (camera === "camera" || camera === "senato") {
-      filtrati = filtrati.filter((m) => m.camera === camera);
-    }
-    const gruppiWhitelist = new Set(filtrati.map((m) => m.gruppo).filter(Boolean));
-    const gruppo = params.gruppo ?? "";
-    if (gruppo) {
-      filtrati = gruppiWhitelist.has(gruppo) ? filtrati.filter((m) => m.gruppo === gruppo) : [];
-    }
-    const q = (params.q ?? "").slice(0, 100);
-    if (normalizzaRif(q).length >= 2) {
-      const chiave = normalizzaRif(q);
-      filtrati = filtrati.filter((m) => normalizzaRif(m.nome).includes(chiave));
-    }
-    const pageGrezza = Number.parseInt(params.page ?? "1", 10);
-    const page = Number.isFinite(pageGrezza) && pageGrezza >= 1 ? Math.floor(pageGrezza) : 1;
-    const perGrezza = Number.parseInt(params.per ?? "24", 10);
-    const per =
-      Number.isFinite(perGrezza) && perGrezza >= 1 ? Math.min(Math.floor(perGrezza), 100) : 24;
-    const items = filtrati.slice((page - 1) * per, page * per);
-    return { status: 200, totale: filtrati.length, page, per, items };
-  } catch {
-    return { status: 200, totale: 0, page: 1, per: 24, items: [] };
-  }
-}
-
-describe("hub parlamento: helper puri con fixture inline", () => {
+describe("hub parlamento: helper di lib/parlamento-dati", () => {
   it("normalizza: lowercase + trim + collapse + strip diacritics", () => {
-    expect(normalizzaRif("  Giorgia   MELONI  ")).toBe("giorgia meloni");
-    expect(normalizzaRif("Elisàbetta Àlberti")).toBe("elisabetta alberti");
-    expect(normalizzaRif("FRATELLI D'ITALIA")).toBe("fratelli d'italia");
+    expect(normalizza("  Giorgia   MELONI  ")).toBe("giorgia meloni");
+    expect(normalizza("Elisàbetta Àlberti")).toBe("elisabetta alberti");
+    expect(normalizza("FRATELLI D'ITALIA")).toBe("fratelli d'italia");
   });
 
   it("normalizza never-throw su input malformati", () => {
-    expect(normalizzaRif(null)).toBe("");
-    expect(normalizzaRif(undefined)).toBe("");
-    expect(normalizzaRif(42)).toBe("");
-    expect(normalizzaRif({})).toBe("");
+    expect(normalizza(null)).toBe("");
+    expect(normalizza(undefined)).toBe("");
+    expect(normalizza(42)).toBe("");
+    expect(normalizza({})).toBe("");
   });
 
   it("filtraPerGruppo: whitelist esatta, mai free-text parziale", () => {
-    expect(filtraPerGruppoRif(MEMBRI_FIXTURE, "FRATELLI D'ITALIA")).toHaveLength(2);
-    expect(filtraPerGruppoRif(MEMBRI_FIXTURE, "FRATELLI")).toHaveLength(0);
-    expect(filtraPerGruppoRif(MEMBRI_FIXTURE, "fratelli d'italia")).toHaveLength(0);
-    expect(filtraPerGruppoRif(MEMBRI_FIXTURE, "")).toHaveLength(0);
+    expect(filtraPerGruppo(MEMBRI_FIXTURE, "FRATELLI D'ITALIA")).toHaveLength(2);
+    expect(filtraPerGruppo(MEMBRI_FIXTURE, "FRATELLI")).toHaveLength(0);
+    expect(filtraPerGruppo(MEMBRI_FIXTURE, "fratelli d'italia")).toHaveLength(0);
+    expect(filtraPerGruppo(MEMBRI_FIXTURE, "")).toHaveLength(0);
   });
 
   it("cercaMembri: q sotto 2 caratteri restituisce tutto; slice 0,100", () => {
-    expect(cercaMembriRif(MEMBRI_FIXTURE, "x")).toHaveLength(MEMBRI_FIXTURE.length);
-    expect(cercaMembriRif(MEMBRI_FIXTURE, "")).toHaveLength(MEMBRI_FIXTURE.length);
-    expect(cercaMembriRif(MEMBRI_FIXTURE, "aiello")).toHaveLength(1);
-    expect(cercaMembriRif(MEMBRI_FIXTURE, "AIELLO")).toHaveLength(1);
-    expect(cercaMembriRif(MEMBRI_FIXTURE, "mario rossi")).toHaveLength(2);
-    expect(cercaMembriRif(MEMBRI_FIXTURE, "inesistente qqq")).toHaveLength(0);
+    expect(cercaMembri(MEMBRI_FIXTURE, "x")).toHaveLength(MEMBRI_FIXTURE.length);
+    expect(cercaMembri(MEMBRI_FIXTURE, "")).toHaveLength(MEMBRI_FIXTURE.length);
+    expect(cercaMembri(MEMBRI_FIXTURE, "aiello")).toHaveLength(1);
+    expect(cercaMembri(MEMBRI_FIXTURE, "AIELLO")).toHaveLength(1);
+    expect(cercaMembri(MEMBRI_FIXTURE, "mario rossi")).toHaveLength(2);
+    expect(cercaMembri(MEMBRI_FIXTURE, "inesistente qqq")).toHaveLength(0);
   });
 
   it("pagina: page>=1, per in {12,24} default 24", () => {
     const dodici = Array.from({ length: 30 }, (_, i) => i);
-    expect(paginaRif(dodici, 1, 12)).toHaveLength(12);
-    expect(paginaRif(dodici, 2, 12).at(0)).toBe(12);
-    expect(paginaRif(dodici, 0, 12)).toHaveLength(12);
-    expect(paginaRif(dodici, -3, 12)).toHaveLength(12);
-    expect(paginaRif(dodici, 1, 99)).toHaveLength(24);
-    expect(paginaRif(dodici, 1, NaN)).toHaveLength(24);
-    expect(paginaRif(dodici, 2, 24)).toHaveLength(6);
-    expect(paginaRif(dodici, 9, 24)).toHaveLength(0);
+    expect(pagina(dodici, 1, 12)).toHaveLength(12);
+    expect(pagina(dodici, 2, 12).at(0)).toBe(12);
+    expect(pagina(dodici, 0, 12)).toHaveLength(12);
+    expect(pagina(dodici, -3, 12)).toHaveLength(12);
+    expect(pagina(dodici, 1, 99)).toHaveLength(24);
+    expect(pagina(dodici, 1, NaN)).toHaveLength(24);
+    expect(pagina(dodici, 2, 24)).toHaveLength(6);
+    expect(pagina(dodici, 9, 24)).toHaveLength(0);
   });
 
   it("contaPerGruppo: aggrega esatto e omette i senza gruppo", () => {
-    const conteggi = contaPerGruppoRif(MEMBRI_FIXTURE);
+    const conteggi = contaPerGruppo(MEMBRI_FIXTURE);
     const fdi = conteggi.find((c) => c.nome === "FRATELLI D'ITALIA");
     expect(fdi?.componenti).toBe(2);
-    const senzaGruppo = contaPerGruppoRif([{ camera: "camera", slug: "x", nome: "SENZA GRUPPO" }]);
+    const senzaGruppo = contaPerGruppo([{ camera: "camera", slug: "x", nome: "SENZA GRUPPO" }]);
     expect(senzaGruppo).toEqual([]);
   });
 
   it("helper never-throw su input assurdi", () => {
-    expect(() => filtraPerGruppoRif(null as never, "x")).not.toThrow();
-    expect(() => cercaMembriRif(null as never, null)).not.toThrow();
-    expect(() => paginaRif(null as never, null, null)).not.toThrow();
-    expect(() => contaPerGruppoRif(null as never)).not.toThrow();
-    expect(filtraPerGruppoRif(null as never, "x")).toEqual([]);
-    expect(cercaMembriRif(null as never, null)).toEqual([]);
+    expect(() => filtraPerGruppo(null as never, "x")).not.toThrow();
+    expect(() => cercaMembri(null as never, null)).not.toThrow();
+    expect(() => pagina(null as never, null, null)).not.toThrow();
+    expect(() => contaPerGruppo(null as never)).not.toThrow();
+    expect(filtraPerGruppo(null as never, "x")).toEqual([]);
+    expect(cercaMembri(null as never, null)).toEqual([]);
   });
 });
 
-describe("hub parlamento: futura GET /api/parlamento (logica congelata)", () => {
-  it("mai 500: parametri assurdi rispondono 200 con default", () => {
-    for (const params of [
-      {},
-      { q: "", gruppo: "", camera: "", page: "", per: "" },
-      { page: "-5", per: "0" },
-      { page: "abc", per: "xyz", q: "!!!", camera: "luna", gruppo: "<script>" },
-      { page: "NaN", per: "Infinity" },
+describe("GET /api/parlamento", () => {
+  type Risposta = { items: Membro[]; total: number; page: number; per: number; count: number };
+
+  const get = async (query: string): Promise<Risposta> => {
+    const res = await parlamentoGET(new Request(`https://example.test/api/parlamento${query}`));
+    expect(res.status).toBe(200);
+    return (await res.json()) as Risposta;
+  };
+
+  it("mai 500: parametri assurdi rispondono 200 con default", async () => {
+    for (const query of [
+      "",
+      "?q=&gruppo=&camera=&page=&per=",
+      "?page=-5&per=0",
+      "?page=abc&per=xyz&q=!!!&camera=luna&gruppo=%3Cscript%3E",
+      "?page=NaN&per=Infinity",
     ]) {
-      const esito = simulaApiParlamento(params, MEMBRI_FIXTURE);
-      expect(esito.status).toBe(200);
-      expect(esito.totale).toBeGreaterThanOrEqual(0);
-      expect(esito.page).toBeGreaterThanOrEqual(1);
+      const body = await get(query);
+      expect(body.total).toBeGreaterThanOrEqual(0);
+      expect(body.page).toBeGreaterThanOrEqual(1);
     }
   });
 
-  it("filtro camera: deputati/senatori partizionano il totale", () => {
-    const tutti = simulaApiParlamento({}, MEMBRI_FIXTURE);
-    const cam = simulaApiParlamento({ camera: "camera" }, MEMBRI_FIXTURE);
-    const sen = simulaApiParlamento({ camera: "senato" }, MEMBRI_FIXTURE);
-    expect(cam.totale + sen.totale).toBe(tutti.totale);
+  it("filtro camera: deputati/senatori partizionano il totale", async () => {
+    const tutti = await get("?per=100");
+    const cam = await get("?camera=camera&per=100");
+    const sen = await get("?camera=senato&per=100");
+    expect(cam.total + sen.total).toBe(tutti.total);
     expect(cam.items.every((m) => m.camera === "camera")).toBe(true);
     expect(sen.items.every((m) => m.camera === "senato")).toBe(true);
   });
 
-  it("filtro gruppo: whitelist esatta, valore ignoto → totale 0", () => {
-    const ok = simulaApiParlamento({ gruppo: "FRATELLI D'ITALIA" }, MEMBRI_FIXTURE);
-    expect(ok.totale).toBe(2);
-    expect(simulaApiParlamento({ gruppo: "FRATELLI" }, MEMBRI_FIXTURE).totale).toBe(0);
-    expect(simulaApiParlamento({ gruppo: "GRUPPO INVENTATO" }, MEMBRI_FIXTURE).totale).toBe(0);
+  it("filtro gruppo: whitelist esatta, valore ignoto -> totale 0", async () => {
+    const tutti = await get("?per=100");
+    const gruppo = tutti.items.find((m) => m.gruppo)?.gruppo;
+    expect(gruppo).toBeTruthy();
+    const ok = await get(`?gruppo=${encodeURIComponent(gruppo ?? "")}&per=100`);
+    expect(ok.total).toBeGreaterThan(0);
+    expect(ok.items.every((m) => m.gruppo === gruppo)).toBe(true);
+    expect((await get("?gruppo=GRUPPO%20INVENTATO")).total).toBe(0);
   });
 
-  it("filtro q: min 2 caratteri, case-insensitive", () => {
-    expect(simulaApiParlamento({ q: "a" }, MEMBRI_FIXTURE).totale).toBe(MEMBRI_FIXTURE.length);
-    expect(simulaApiParlamento({ q: "aiello" }, MEMBRI_FIXTURE).totale).toBe(1);
-    expect(simulaApiParlamento({ q: "AIELLO" }, MEMBRI_FIXTURE).totale).toBe(1);
+  it("filtro q: min 2 caratteri, case-insensitive", async () => {
+    const tutti = await get("?per=100");
+    expect((await get("?q=a&per=100")).total).toBe(tutti.total);
+    expect((await get("?q=zzzzzz&per=100")).total).toBe(0);
+    const nome = tutti.items.find((m) => m.nome.split(/\s+/)[0]?.length >= 3)?.nome;
+    expect(nome).toBeTruthy();
+    const token = (nome ?? "").split(/\s+/)[0] ?? "";
+    expect(
+      (await get(`?q=${encodeURIComponent(token.toLowerCase())}&per=100`)).total,
+    ).toBeGreaterThan(0);
   });
 
-  it("page/per bounds: page reset a 1, per>100 clamp a 100", () => {
-    expect(simulaApiParlamento({ page: "0" }, MEMBRI_FIXTURE).page).toBe(1);
-    expect(simulaApiParlamento({ page: "-2" }, MEMBRI_FIXTURE).page).toBe(1);
-    expect(simulaApiParlamento({ per: "500" }, MEMBRI_FIXTURE).per).toBe(100);
-    expect(simulaApiParlamento({ per: "101" }, MEMBRI_FIXTURE).per).toBe(100);
-    expect(simulaApiParlamento({ per: "100" }, MEMBRI_FIXTURE).per).toBe(100);
-    expect(simulaApiParlamento({}, MEMBRI_FIXTURE).per).toBe(24);
+  it("page/per bounds: page reset a 1, per>100 clamp a 100", async () => {
+    const body = await get("?page=0&per=500");
+    expect(body.page).toBe(1);
+    expect(body.per).toBe(100);
+    expect(body.items.length).toBeLessThanOrEqual(100);
+    expect((await get("?per=0")).per).toBe(1);
   });
 
-  it("totali coerenti: items.length <= totale e pagine non si sovrappongono", () => {
-    const tanti = Array.from({ length: 30 }, (_, i) => ({
-      camera: "camera" as const,
-      slug: `d${i}_19`,
-      nome: `DEPUTATO ${i} PROVA`,
-      gruppo: "GRUPPO A",
-    }));
-    const p1 = simulaApiParlamento({ page: "1", per: "10" }, tanti);
-    const p2 = simulaApiParlamento({ page: "2", per: "10" }, tanti);
-    expect(p1.totale).toBe(30);
-    expect(p2.totale).toBe(30);
-    expect(p1.items).toHaveLength(10);
-    expect(p2.items).toHaveLength(10);
-    const slug1 = new Set(p1.items.map((m) => m.slug));
-    for (const m of p2.items) expect(slug1.has(m.slug)).toBe(false);
+  it("totali coerenti: items.length <= totale e pagine non si sovrappongono", async () => {
+    const p1 = await get("?page=1&per=12");
+    const p2 = await get("?page=2&per=12");
+    expect(p1.total).toBe(p2.total);
+    expect(p1.total).toBeGreaterThan(12);
+    expect(p1.items.length).toBeLessThanOrEqual(12);
+    expect(p2.items.length).toBeLessThanOrEqual(12);
+    const visti = new Set(p1.items.map((m) => `${m.camera}:${m.slug}`));
+    for (const m of p2.items) expect(visti.has(`${m.camera}:${m.slug}`)).toBe(false);
   });
 });
 
-describe("hub parlamento: matchMinistro (trovaParlamentare)", () => {
+describe("hub parlamento: trovaParlamentare", () => {
   it("match esatto ok", () => {
-    const trovato = trovaParlamentareRif("DAVIDE AIELLO", MEMBRI_FIXTURE);
+    const trovato = trovaParlamentare("DAVIDE AIELLO", MEMBRI_FIXTURE);
     expect(trovato?.slug).toBe("d307394_19");
   });
 
   it("case-insensitive + diacritics ok", () => {
-    expect(trovaParlamentareRif("davide aiello", MEMBRI_FIXTURE)?.slug).toBe("d307394_19");
-    expect(trovaParlamentareRif("Maria Elisabetta Alberti Casellati", MEMBRI_FIXTURE)?.slug).toBe(
+    expect(trovaParlamentare("davide aiello", MEMBRI_FIXTURE)?.slug).toBe("d307394_19");
+    expect(trovaParlamentare("Maria Elisabetta Alberti Casellati", MEMBRI_FIXTURE)?.slug).toBe(
       "32",
     );
-    expect(trovaParlamentareRif("maria elisabetta alberti casellati", MEMBRI_FIXTURE)?.slug).toBe(
+    expect(trovaParlamentare("maria elisabetta alberti casellati", MEMBRI_FIXTURE)?.slug).toBe(
       "32",
     );
   });
 
   it("parziale NON matcha", () => {
-    expect(trovaParlamentareRif("AIELLO", MEMBRI_FIXTURE)).toBeNull();
-    expect(trovaParlamentareRif("Davide", MEMBRI_FIXTURE)).toBeNull();
-    expect(trovaParlamentareRif("Maria Elisabetta", MEMBRI_FIXTURE)).toBeNull();
+    expect(trovaParlamentare("AIELLO", MEMBRI_FIXTURE)).toBeNull();
+    expect(trovaParlamentare("Davide", MEMBRI_FIXTURE)).toBeNull();
+    expect(trovaParlamentare("Maria Elisabetta", MEMBRI_FIXTURE)).toBeNull();
   });
 
-  it("vuoto → null; omonimo doppia camera (≥2) → null", () => {
-    expect(trovaParlamentareRif("", MEMBRI_FIXTURE)).toBeNull();
-    expect(trovaParlamentareRif("   ", MEMBRI_FIXTURE)).toBeNull();
-    expect(trovaParlamentareRif("MARIO ROSSI", MEMBRI_FIXTURE)).toBeNull();
-    expect(trovaParlamentareRif("Persona Inesistente", MEMBRI_FIXTURE)).toBeNull();
+  it("vuoto -> null; omonimo doppia camera (>=2) -> null", () => {
+    expect(trovaParlamentare("", MEMBRI_FIXTURE)).toBeNull();
+    expect(trovaParlamentare("   ", MEMBRI_FIXTURE)).toBeNull();
+    expect(trovaParlamentare("MARIO ROSSI", MEMBRI_FIXTURE)).toBeNull();
+    expect(trovaParlamentare("Persona Inesistente", MEMBRI_FIXTURE)).toBeNull();
   });
 
   it("never-throw su input malformati", () => {
-    expect(() => trovaParlamentareRif(null, MEMBRI_FIXTURE)).not.toThrow();
-    expect(() => trovaParlamentareRif(undefined, MEMBRI_FIXTURE)).not.toThrow();
-    expect(() => trovaParlamentareRif(42, MEMBRI_FIXTURE)).not.toThrow();
-    expect(() => trovaParlamentareRif("DAVIDE AIELLO", null as never)).not.toThrow();
-    expect(trovaParlamentareRif(null, MEMBRI_FIXTURE)).toBeNull();
-    expect(trovaParlamentareRif("DAVIDE AIELLO", null as never)).toBeNull();
-  });
-});
-
-describe("hub parlamento: equivalenza con lib/parlamento-dati.ts se presente (W1)", () => {
-  it("se il modulo esiste, le firme pure si comportano come il riferimento", async () => {
-    let reale: Record<string, (...args: never[]) => unknown> | null = null;
-    try {
-      reale = (await import("@/lib/parlamento-dati")) as unknown as Record<
-        string,
-        (...args: never[]) => unknown
-      >;
-    } catch {
-      reale = null;
-    }
-    if (!reale) return;
-    const normalizza = reale.normalizza as ((s: unknown) => string) | undefined;
-    const trova = reale.trovaParlamentare as
-      | ((nome: unknown, membri: readonly MembroHub[]) => MembroHub | null)
-      | undefined;
-    const paginaFn = reale.pagina as
-      | ((a: readonly unknown[], page: unknown, per: unknown) => unknown[])
-      | undefined;
-    if (typeof normalizza === "function") {
-      expect(normalizza("  Giorgia   MELONI  ")).toBe(normalizzaRif("  Giorgia   MELONI  "));
-      expect(normalizza(null)).toBe("");
-    }
-    if (typeof trova === "function") {
-      expect(trova("DAVIDE AIELLO", MEMBRI_FIXTURE)?.slug).toBe("d307394_19");
-      expect(trova("AIELLO", MEMBRI_FIXTURE)).toBeNull();
-      expect(trova("", MEMBRI_FIXTURE)).toBeNull();
-    }
-    if (typeof paginaFn === "function") {
-      expect(() => paginaFn(null as never, null, null)).not.toThrow();
-    }
+    expect(() => trovaParlamentare(null, MEMBRI_FIXTURE)).not.toThrow();
+    expect(() => trovaParlamentare(undefined, MEMBRI_FIXTURE)).not.toThrow();
+    expect(() => trovaParlamentare(42, MEMBRI_FIXTURE)).not.toThrow();
+    expect(() => trovaParlamentare("DAVIDE AIELLO", null as never)).not.toThrow();
+    expect(trovaParlamentare(null, MEMBRI_FIXTURE)).toBeNull();
+    expect(trovaParlamentare("DAVIDE AIELLO", null as never)).toBeNull();
   });
 });
 
@@ -729,7 +574,7 @@ describe("hub parlamento: integrazione disco (solo se data/reali presente)", () 
       senatori: { gruppo?: string }[];
     }>(FILE_SENATO);
     if (!senato) return;
-    const correnti = contaPerGruppoRif(
+    const correnti = contaPerGruppo(
       senato.senatori.map((s, i) => ({
         camera: "senato" as const,
         slug: String(i),
