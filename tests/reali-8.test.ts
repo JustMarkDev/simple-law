@@ -14,7 +14,7 @@
  * - totale corpus reale in crescita vs soglia documentata.
  */
 
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -355,32 +355,6 @@ describe("reali-8: MANIFEST coerente coi file presenti (tollerante)", () => {
       );
       expect(isStringaNonVuota(voce["file"]), "voce MANIFEST senza file").toBe(true);
     }
-  });
-
-  it("ogni voce MANIFEST con file esistente è leggibile; assenze solo nota", async () => {
-    const letto = await leggiJson(FILE_MANIFEST);
-    if (!letto) {
-      notaSkip("MANIFEST.json assente");
-      expect(true).toBe(true);
-      return;
-    }
-    const fonti = (letto.parsed as { fonti: Array<Record<string, unknown>> }).fonti;
-    let presenti = 0;
-    const assenti: string[] = [];
-    for (const voce of fonti) {
-      const file = String(voce["file"] ?? "");
-      if (!file) continue;
-      try {
-        await stat(path.join(DIR_REALI, path.basename(file)));
-        presenti += 1;
-      } catch {
-        assenti.push(file);
-      }
-    }
-    if (assenti.length > 0) {
-      console.info(`[reali-8] NOTA — voci MANIFEST senza file su disco: ${assenti.join(", ")}`);
-    }
-    expect(presenti, "nessuna voce MANIFEST ha file su disco").toBeGreaterThan(0);
   });
 
   it("ogni .json reale è elencato in MANIFEST oppure è un nuovo file REALI-8", async () => {

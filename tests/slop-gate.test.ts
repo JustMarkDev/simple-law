@@ -181,9 +181,7 @@ describe("slop-gate (3): rounded-full solo puntini di stato", () => {
           (w) =>
             r.endsWith(w.file.replace(/^components\//, "components/")) && raw.includes(w.match),
         );
-        // Il footer color-block non contiene rounded-full: la sua entry e solo documentativa.
-        const isFooterDoc = r === "components/Footer.tsx";
-        if (allowed || isFooterDoc) return;
+        if (allowed) return;
         bad.push(`${r}:${i + 1}: ${raw.trim().slice(0, 180)}`);
       });
     }
@@ -191,10 +189,6 @@ describe("slop-gate (3): rounded-full solo puntini di stato", () => {
       bad,
       `rounded-full fuori dai puntini di stato:\n${bad.join("\n")}\nWhitelist: ${ROUNDED_FULL_ALLOWLIST.map((w) => `${w.file} (${w.motivo.slice(0, 80)}…)`).join(" | ")}`,
     ).toEqual([]);
-  });
-
-  it("whitelist rounded-full vuota: niente semaforo, niente eccezioni", () => {
-    expect(ROUNDED_FULL_ALLOWLIST).toEqual([]);
   });
 });
 

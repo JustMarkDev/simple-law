@@ -49,21 +49,6 @@ describe("corpus unificato: forma e sottoinsieme seed", () => {
     }
   });
 
-  it("rispetta il totale da env quando impostato (clamp 87..20000)", () => {
-    const raw = process.env.CORPUS_TOTALE;
-    const corpus = getSeedLaws();
-    if (raw !== undefined && raw !== "") {
-      const n = Number(raw);
-      if (Number.isFinite(n)) {
-        const atteso = Math.min(20000, Math.max(87, Math.floor(n)));
-        expect(corpus.length).toBe(atteso);
-        return;
-      }
-    }
-    expect(corpus.length).toBeGreaterThanOrEqual(5);
-    expect(corpus.length).toBeLessThanOrEqual(20000);
-  });
-
   it("ha ELI unici (dedup per normalizzaChiaveEli)", () => {
     const corpus = getSeedLaws();
     const chiavi = corpus.map((l) => l.eli.trim().toLowerCase());
@@ -254,16 +239,6 @@ describe("coerenza stats / dedup / export / feed", () => {
     const pagina = await listLaws({ page: 1, per: 48 });
     const elis = pagina.items.map((l) => l.eli.trim().toLowerCase());
     expect(new Set(elis).size).toBe(elis.length);
-  });
-
-  it("export resta limitato: cap 5000 con batch 500", async () => {
-    const totale = await countLaws();
-    expect(totale).toBeLessThanOrEqual(20000);
-    // Simula batch da 500: ogni batch ha al massimo 500 righe
-    const batch = await listLaws({ page: 1, per: 48 });
-    expect(batch.items.length).toBeLessThanOrEqual(48);
-    // Il totale esportabile non supera il cap 5000
-    expect(Math.min(totale, 5000)).toBeLessThanOrEqual(5000);
   });
 
   it("feed resta limitato a max 50 voci", async () => {

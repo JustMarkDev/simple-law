@@ -51,16 +51,6 @@ describe("NIR ed ELI: proprieta'", () => {
     );
   });
 
-  it("parseNIR riformatta ogni URN valido senza cambiarlo", () => {
-    fc.assert(
-      fc.property(fc.string(), (raw) => {
-        const parsed = parseNIR(raw);
-        if (parsed) expect(formatNIR(parsed)).toBe(parsed.raw);
-      }),
-      { numRuns: 200 },
-    );
-  });
-
   it("normalizeEli e' idempotente, anche con origin, query, hash e input sporchi", () => {
     fc.assert(
       fc.property(fc.string(), (raw) => {

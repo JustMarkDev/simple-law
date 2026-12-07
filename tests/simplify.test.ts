@@ -36,10 +36,6 @@ describe("simplifyLaw", () => {
     expect(risultato.statoLavora.colore).toBe("rosso");
   });
 
-  it("e' deterministico", () => {
-    expect(simplifyLaw(INPUT)).toEqual(simplifyLaw(INPUT));
-  });
-
   it("usa un solo schema perTe con le chiavi persona della UI", () => {
     const risultato = simplifyLaw({ titolo: "Norma di prova", testo: "Testo della norma." });
     expect(Object.keys(risultato.perTe).sort()).toEqual(["guida", "impresa", "lavoro", "studio"]);

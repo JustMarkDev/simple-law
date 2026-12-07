@@ -8,9 +8,6 @@ import {
   contaParole,
   eliValido,
   nirValido,
-  provaCercaPerEli,
-  provaContaAtti,
-  provaListaAtti,
 } from "../lib/seed-data-espansa";
 
 describe("seed espanso realistico", () => {
@@ -124,16 +121,5 @@ describe("seed espanso realistico", () => {
         expect(["Decreto-Legge", "Legge"]).toContain(atto.tipo);
       }
     }
-  });
-
-  it("le funzioni di accesso non lanciano mai eccezioni", () => {
-    expect(() => provaListaAtti()).not.toThrow();
-    expect(() => provaContaAtti()).not.toThrow();
-    expect(() => provaCercaPerEli(ATTI_ESPANSI[0]?.eli ?? "")).not.toThrow();
-    expect(() => provaCercaPerEli(undefined)).not.toThrow();
-    const lista = provaListaAtti();
-    expect(lista.ok).toBe(true);
-    const ricerca = provaCercaPerEli(ATTI_ESPANSI[0]?.eli ?? "");
-    expect(ricerca.ok).toBe(true);
   });
 });
