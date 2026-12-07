@@ -47,8 +47,8 @@ assertText(sintesi, "In poche parole", "sintesi");
 const numeri = await page.text('section[aria-label="I numeri"]');
 assertText(numeri, "150 milioni di euro", "numeri");
 
-const giudizio = await page.text('section[aria-label="E una buona legge?"]');
-assertText(giudizio, "E una buona legge?", "giudizio");
+const giudizio = await page.text('section[aria-label="È una buona legge?"]');
+assertText(giudizio, "È una buona legge?", "giudizio");
 assertText(giudizio, "Giudizio nel merito non disponibile", "giudizio offline");
 
 await page.goto(`${BASE}/api/health`);
