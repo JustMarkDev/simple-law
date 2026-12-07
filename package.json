@@ -12,7 +12,7 @@
     "lint": "vp lint",
     "format": "vp fmt",
     "test": "vp test run",
-    "test:e2e": "playwright test",
+    "test:e2e": "bun e2e/ardia/run.ts",
     "prisma:generate": "prisma generate",
     "prisma:push": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",
@@ -35,13 +35,12 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@playwright/test": "^1.64.1",
     "@tailwindcss/postcss": "4.3.3",
     "@types/node": "26.6.5",
     "@types/pg": "^8.23.1",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
-    "playwright": "^1.64.1",
+    "fast-check": "^4.11.0",
     "postcss": "8.5.31",
     "prisma": "7.10.1",
     "tailwindcss": "4.3.3",

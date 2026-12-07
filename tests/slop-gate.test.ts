@@ -36,7 +36,7 @@ function rel(p: string): string {
 }
 
 function collectTargetFiles(): string[] {
-  const pages = walk(APP_DIR).filter((p) => p.endsWith("/page.tsx"));
+  const pages = walk(APP_DIR).filter((p) => path.basename(p) === "page.tsx");
   const comps = fs
     .readdirSync(COMPONENTS_DIR, { withFileTypes: true })
     .filter((e) => e.isFile() && e.name.endsWith(".tsx"))
@@ -46,7 +46,7 @@ function collectTargetFiles(): string[] {
 
 function collectPageFiles(): string[] {
   return walk(APP_DIR)
-    .filter((p) => p.endsWith("/page.tsx"))
+    .filter((p) => path.basename(p) === "page.tsx")
     .sort();
 }
 

@@ -114,6 +114,7 @@ export function normalizeEli(uri: string): string {
   if (hashIndex >= 0) value = value.slice(0, hashIndex);
   const queryIndex = value.indexOf("?");
   if (queryIndex >= 0) value = value.slice(0, queryIndex);
+  value = value.trim();
   if (!value.startsWith("/")) value = `/${value}`;
   return value.replace(/\/+$/, "") || "/";
 }

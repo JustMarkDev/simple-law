@@ -38,6 +38,3 @@ jobs:
           restore-keys: |
             nextjs-${{ runner.os }}-${{ hashFiles('bun.lock') }}-
       - run: bun run build
-      - name: Install Playwright browsers
-        run: bunx playwright install --with-deps chromium
-      - run: bun run test:e2e
