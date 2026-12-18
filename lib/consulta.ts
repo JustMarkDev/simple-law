@@ -70,7 +70,8 @@ function isoValida(value: unknown): string {
     const s = stringaPulita(value);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return "";
     const d = new Date(`${s}T00:00:00Z`);
-    return Number.isNaN(d.getTime()) ? "" : s;
+    if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== s) return "";
+    return s;
   } catch {
     return "";
   }

@@ -63,12 +63,18 @@ const NIR_RE =
 const ELI_RE = /^\/eli\/id\/(\d{4})\/(\d{2})\/(\d{2})\/([0-9A-Za-z]+)(?:\/([0-9A-Za-z._-]+))?$/i;
 
 const DATA_RE = /^\d{4}-\d{2}-\d{2}$/;
+const GIORNI_MESE = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
 /** Verifica che la data sia nel formato `YYYY-MM-DD` ed esista sul calendario. */
 function isIsoDate(value: string): boolean {
   if (!DATA_RE.test(value)) return false;
-  const parsed = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+  const anno = Number(value.slice(0, 4));
+  const mese = Number(value.slice(5, 7));
+  const giorno = Number(value.slice(8, 10));
+  if (mese < 1 || mese > 12 || giorno < 1) return false;
+  const bisestile = (anno % 4 === 0 && anno % 100 !== 0) || anno % 400 === 0;
+  const giorni = mese === 2 && bisestile ? 29 : (GIORNI_MESE[mese - 1] ?? 0);
+  return giorno <= giorni;
 }
 
 /** Analizza un URN NIR. Restituisce `null` se malformato. */
@@ -116,7 +122,11 @@ export function normalizeEli(uri: string): string {
   if (queryIndex >= 0) value = value.slice(0, queryIndex);
   value = value.trim();
   if (!value.startsWith("/")) value = `/${value}`;
-  return value.replace(/\/+$/, "") || "/";
+  value = value.replace(/\/+$/, "").trimEnd();
+  while (value.endsWith("/")) {
+    value = value.replace(/\/+$/, "").trimEnd();
+  }
+  return value || "/";
 }
 
 /** Analizza un'URI ELI. Restituisce `null` se non e' un ELI riconoscibile. */
@@ -127,6 +137,7 @@ export function parseELI(uri: string): EliParts | null {
   if (!match) return null;
   const [, anno, mese, giorno, codice, versione] = match;
   if (!anno || !mese || !giorno || !codice) return null;
+  if (!isIsoDate(`${anno}-${mese}-${giorno}`)) return null;
   return {
     id: "id",
     anno,
@@ -167,6 +178,8 @@ export function eliToNir(eli: string, meta?: EliToNirMeta): string | null {
 export function nirToEli(nir: string, meta?: NirToEliMeta): string | null {
   const parsed = parseNIR(nir);
   if (!parsed || !meta?.codice) return null;
+  if (!/^[0-9A-Za-z]+$/.test(meta.codice)) return null;
+  if (meta.versione && !/^[0-9A-Za-z._-]+$/.test(meta.versione)) return null;
   const [anno, mese, giorno] = parsed.data.split("-");
   if (!anno || !mese || !giorno) return null;
   const base = `/eli/id/${anno}/${mese}/${giorno}/${meta.codice}`;

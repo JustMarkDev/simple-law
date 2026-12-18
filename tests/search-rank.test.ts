@@ -154,4 +154,20 @@ describe("highlightMatches", () => {
     expect(highlightMatches(null, null)).toBe("");
     expect(typeof highlightMatches(undefined, "energia")).toBe("string");
   });
+
+  it("non spezza le entita' HTML quando la query combacia con i loro caratteri", () => {
+    expect(highlightMatches("A & B", "amp")).toBe("A &amp; B");
+    expect(highlightMatches("<b>", "lt")).toBe("&lt;b&gt;");
+    expect(highlightMatches('"ciao"', "qu")).toBe("&quot;ciao&quot;");
+    expect(highlightMatches("A & B energia", "energia amp")).toBe("A &amp; B <mark>energia</mark>");
+  });
+});
+
+describe("normalizeIT idempotenza", () => {
+  it("e' idempotente anche quando il taglio a 2000 caratteri cade su uno spazio", () => {
+    const lungo = `${"a".repeat(1999)} b`;
+    const una = normalizeIT(lungo);
+    expect(una).toBe("a".repeat(1999));
+    expect(normalizeIT(una)).toBe(una);
+  });
 });

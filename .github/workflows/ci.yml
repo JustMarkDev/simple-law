@@ -27,6 +27,7 @@ jobs:
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile
+      - run: bun run formal
       - run: bun run check
       - run: bun run test
       # Next.js reuses compiled output from earlier builds; restore it instead of building cold.

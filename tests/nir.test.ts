@@ -75,6 +75,14 @@ describe("parseELI / isValidELI", () => {
     expect(isValidELI(`vedi ${ELI} qui`)).toBe(false);
     expect(isValidELI(`${ELI}?x=1#y`)).toBe(true);
   });
+
+  it("rifiuta ELI con date impossibili sul calendario", () => {
+    expect(parseELI("/eli/id/2026/02/30/26G00155")).toBeNull();
+    expect(parseELI("/eli/id/2026/13/40/26G00155")).toBeNull();
+    expect(isValidELI("/eli/id/2026/04/31/26G00155")).toBe(false);
+    expect(isValidELI("/eli/id/2024/02/29/26G00155")).toBe(true);
+    expect(isValidELI("/eli/id/2026/02/29/26G00155")).toBe(false);
+  });
 });
 
 describe("normalizeEli", () => {
@@ -84,6 +92,14 @@ describe("normalizeEli", () => {
 
   it("rimuove lo slash finale", () => {
     expect(normalizeEli(ELI + "/")).toBe(ELI);
+  });
+
+  it("resta idempotente con slash finale dopo spazi", () => {
+    const una = normalizeEli("$ /");
+    expect(una).toBe("/$");
+    expect(normalizeEli(una)).toBe(una);
+    const due = normalizeEli("$ / /");
+    expect(normalizeEli(due)).toBe(due);
   });
 });
 
@@ -102,5 +118,13 @@ describe("conversioni ELI <-> NIR", () => {
 
   it("restituisce null senza codice", () => {
     expect(nirToEli(NIR)).toBeNull();
+  });
+
+  it("restituisce null con codice o versione non validi per un ELI", () => {
+    expect(nirToEli(NIR, { codice: "a/b" })).toBeNull();
+    expect(nirToEli(NIR, { codice: "a.b" })).toBeNull();
+    expect(nirToEli(NIR, { codice: "26G00155", versione: "a/b" })).toBeNull();
+    expect(nirToEli(NIR, { codice: "26G00155", versione: "a b" })).toBeNull();
+    expect(nirToEli(NIR, { codice: "26G00155", versione: "" })).toBe(ELI.slice(0, -3));
   });
 });
