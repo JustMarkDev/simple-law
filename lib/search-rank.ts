@@ -235,7 +235,8 @@ export function normalizeIT(testo: unknown): string {
       .replace(/[^a-z0-9\s]/g, " ")
       .replace(/\s+/g, " ")
       .trim()
-      .slice(0, 2000);
+      .slice(0, 2000)
+      .trim();
   } catch {
     return "";
   }
@@ -545,11 +546,20 @@ export function highlightMatches(testo: unknown, q: unknown): string {
       )
       .join("|");
     let sostituzioni = 0;
-    return sicuro.replace(new RegExp(`(${pattern})`, "gi"), (m) => {
+    let risultato = "";
+    let ultimo = 0;
+    const regex = new RegExp(`(${pattern})`, "gi");
+    let match = regex.exec(originale);
+    while (match !== null) {
+      const m = match[0];
+      risultato += escapeHtml(originale.slice(ultimo, match.index));
       sostituzioni += 1;
-      if (sostituzioni > 64) return m;
-      return `<mark>${m}</mark>`;
-    });
+      const marcato = escapeHtml(m);
+      risultato += sostituzioni > 64 ? marcato : `<mark>${marcato}</mark>`;
+      ultimo = match.index + m.length;
+      match = regex.exec(originale);
+    }
+    return risultato + escapeHtml(originale.slice(ultimo));
   } catch {
     try {
       return escapeHtml(typeof testo === "string" ? testo : String(testo ?? ""));

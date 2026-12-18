@@ -109,6 +109,19 @@ describe("consulta: normalizzazione fixture (zero rete, zero disco)", () => {
     expect(p?.dataDecisione).toBeUndefined();
   });
 
+  it("omette le date ISO impossibili sul calendario", () => {
+    const p = aPronuncia({
+      ...VOCE_FIXTURE,
+      dataDecisione: "2001-02-31",
+      dataDeposito: "2001-04-31",
+    });
+    expect(p).not.toBeNull();
+    expect(p?.dataDecisione).toBeUndefined();
+    expect(p?.dataDeposito).toBeUndefined();
+    const bisestile = aPronuncia({ ...VOCE_FIXTURE, dataDecisione: "2000-02-29" });
+    expect(bisestile?.dataDecisione).toBe("2000-02-29");
+  });
+
   it("never-throw su input malformati", () => {
     expect(() => aPronuncia({})).not.toThrow();
     expect(() => cercaPronunce(null as never, "x")).not.toThrow();
